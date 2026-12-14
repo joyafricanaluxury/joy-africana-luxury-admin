@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Plus, Pencil, Trash2, X, Upload, AlertCircle } from 'lucide-react';
-import { adminStore } from '../services/adminStore';
+import { apiFetch, resolveImageUrl, uploadImage } from '../services/api';
 import './CategoriesManager.css';
 
 function toSlug(str) {
@@ -12,11 +12,10 @@ function toSlug(str) {
 }
 
 function CategoriesManager() {
-  const [categories, setCategories] = useState(() => adminStore.getCategories());
-  const [subCategories, setSubCategories] = useState(() =>
-    adminStore.getSubCategories()
-  );
-  const [products] = useState(() => adminStore.getProducts());
+  const [categories, setCategories] = useState([]);
+  const [subCategories, setSubCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
 
   const [activeTab, setActiveTab] = useState('main');
   const [subFilter, setSubFilter] = useState('all');
@@ -38,19 +37,52 @@ function CategoriesManager() {
   const [subSlug, setSubSlug] = useState('');
   const [subImage, setSubImage] = useState('');
 
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const res = await apiFetch('/api/admin/categories');
+      const cats = (res?.categories || []).map((c) => ({
+        ...c,
+        image: resolveImageUrl(c.imageUrl),
+      }));
+      const subs = cats.flatMap((c) =>
+        (c.subCategories || []).map((s) => ({
+          ...s,
+          parentCategoryId: s.categoryId,
+          parentCategoryName: c.name,
+          image: resolveImageUrl(s.imageUrl),
+        }))
+      );
+      setCategories(cats);
+      setSubCategories(subs);
+    } catch (err) {
+      setWarningMsg(err.message || 'Failed to load categories.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 2800);
     return () => clearTimeout(t);
   }, [toast]);
 
-  const handleFilePreview = (file, setter) => {
+  const handleFilePreview = async (file, setter) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') setter(reader.result);
-    };
-    reader.readAsDataURL(file);
+    setUploading(true);
+    try {
+      const url = await uploadImage(file);
+      setter(url);
+    } catch (err) {
+      setWarningMsg(err.message || 'Image upload failed.');
+    } finally {
+      setUploading(false);
+    }
   };
 
   // Main Category Handlers
@@ -70,53 +102,53 @@ function CategoriesManager() {
     setCatModalOpen(true);
   };
 
-  const handleSaveCategory = (e) => {
+  const handleSaveCategory = async (e) => {
     e.preventDefault();
     if (!catName.trim()) return;
     const finalSlug = catSlug.trim() || toSlug(catName);
-    let updated;
-    if (editingCat) {
-      updated = categories.map((c) =>
-        c.id === editingCat.id
-          ? { ...c, name: catName.trim(), slug: finalSlug, image: catImage.trim() }
-          : c
-      );
-      setToast(`Updated category "${catName.trim()}"`);
-    } else {
-      const newCat = {
-        id: finalSlug || `cat-${Date.now()}`,
-        name: catName.trim(),
-        slug: finalSlug,
-        image:
-          catImage.trim() ||
-          'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=900&q=80',
-      };
-      updated = [...categories, newCat];
-      setToast(`Created category "${newCat.name}"`);
+    const imageUrl =
+      catImage.trim() ||
+      'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=900&q=80';
+
+    try {
+      if (editingCat) {
+        await apiFetch(`/api/admin/categories/${editingCat.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            name: catName.trim(),
+            slug: finalSlug,
+            imageUrl,
+          }),
+        });
+        setToast(`Updated category "${catName.trim()}"`);
+      } else {
+        await apiFetch('/api/admin/categories', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: catName.trim(),
+            slug: finalSlug,
+            imageUrl,
+          }),
+        });
+        setToast(`Created category "${catName.trim()}"`);
+      }
+      setCatModalOpen(false);
+      await loadData();
+    } catch (err) {
+      setWarningMsg(err.message || 'Failed to save category.');
     }
-    setCategories(updated);
-    adminStore.saveCategories(updated);
-    setCatModalOpen(false);
   };
 
-  const handleDeleteCategory = (cat) => {
-    const attachedSubs = subCategories.filter(
-      (s) => s.parentCategoryId === cat.id
-    ).length;
-    const attachedProds = products.filter(
-      (p) => p.category === cat.name
-    ).length;
-
-    if (attachedSubs > 0 || attachedProds > 0) {
-      setWarningMsg(
-        `Cannot delete "${cat.name}" while it has ${attachedSubs} sub-categories and ${attachedProds} products attached.`
-      );
-      return;
+  const handleDeleteCategory = async (cat) => {
+    try {
+      await apiFetch(`/api/admin/categories/${cat.id}`, {
+        method: 'DELETE',
+      });
+      setToast(`Deleted category "${cat.name}"`);
+      await loadData();
+    } catch (err) {
+      setWarningMsg(err.message || `Cannot delete "${cat.name}".`);
     }
-    const updated = categories.filter((c) => c.id !== cat.id);
-    setCategories(updated);
-    adminStore.saveCategories(updated);
-    setToast(`Deleted category "${cat.name}"`);
   };
 
   // Sub-Category Handlers
@@ -138,51 +170,56 @@ function CategoriesManager() {
     setSubModalOpen(true);
   };
 
-  const handleSaveSubCategory = (e) => {
+  const handleSaveSubCategory = async (e) => {
     e.preventDefault();
     if (!subName.trim() || !subParentId) return;
-    const parent = categories.find((c) => c.id === subParentId);
     const finalSlug = subSlug.trim() || toSlug(subName);
-    let updated;
-    if (editingSub) {
-      updated = subCategories.map((s) =>
-        s.id === editingSub.id
-          ? {
-              ...s,
-              name: subName.trim(),
-              slug: finalSlug,
-              parentCategoryId: subParentId,
-              parentCategoryName: parent?.name || s.parentCategoryName,
-              image: subImage.trim(),
-            }
-          : s
-      );
-      setToast(`Updated sub-category "${subName.trim()}"`);
-    } else {
-      const newSub = {
-        id: finalSlug || `sub-${Date.now()}`,
-        name: subName.trim(),
-        slug: finalSlug,
-        parentCategoryId: subParentId,
-        parentCategoryName: parent?.name || '',
-        image:
-          subImage.trim() ||
-          'https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=900&q=80',
-      };
-      updated = [...subCategories, newSub];
-      setToast(`Created sub-category "${newSub.name}"`);
+    const imageUrl =
+      subImage.trim() ||
+      'https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=900&q=80';
+
+    try {
+      if (editingSub) {
+        await apiFetch(`/api/admin/sub-categories/${editingSub.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            categoryId: subParentId,
+            name: subName.trim(),
+            slug: finalSlug,
+            imageUrl,
+          }),
+        });
+        setToast(`Updated sub-category "${subName.trim()}"`);
+      } else {
+        await apiFetch('/api/admin/sub-categories', {
+          method: 'POST',
+          body: JSON.stringify({
+            categoryId: subParentId,
+            name: subName.trim(),
+            slug: finalSlug,
+            imageUrl,
+          }),
+        });
+        setToast(`Created sub-category "${subName.trim()}"`);
+      }
+      setSubModalOpen(false);
+      await loadData();
+    } catch (err) {
+      setWarningMsg(err.message || 'Failed to save sub-category.');
     }
-    setSubCategories(updated);
-    adminStore.saveSubCategories(updated);
-    setSubModalOpen(false);
   };
 
-  const handleDeleteSubCategory = (sub) => {
+  const handleDeleteSubCategory = async (sub) => {
     if (!window.confirm(`Delete sub-category "${sub.name}"?`)) return;
-    const updated = subCategories.filter((s) => s.id !== sub.id);
-    setSubCategories(updated);
-    adminStore.saveSubCategories(updated);
-    setToast(`Deleted sub-category "${sub.name}"`);
+    try {
+      await apiFetch(`/api/admin/sub-categories/${sub.id}`, {
+        method: 'DELETE',
+      });
+      setToast(`Deleted sub-category "${sub.name}"`);
+      await loadData();
+    } catch (err) {
+      setWarningMsg(err.message || `Cannot delete "${sub.name}".`);
+    }
   };
 
   const filteredSubs =

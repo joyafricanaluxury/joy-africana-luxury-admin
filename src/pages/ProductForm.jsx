@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Plus, Upload, Star, X, Pencil, Trash2 } from 'lucide-react';
-import { adminStore } from '../services/adminStore';
+import { apiFetch, resolveImageUrl, uploadImage } from '../services/api';
 import './ProductForm.css';
 
 const CLOTHING_PRESETS = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
@@ -95,14 +95,11 @@ function ProductForm() {
   const navigate = useNavigate();
   const isEditing = Boolean(id);
 
-  const [categories] = useState(() => adminStore.getCategories());
-  const [subCategories] = useState(() => adminStore.getSubCategories());
-  const [products] = useState(() => adminStore.getProducts());
-
-  const existing = useMemo(
-    () => (isEditing ? products.find((p) => p.id === id) : null),
-    [isEditing, products, id]
-  );
+  const [categories, setCategories] = useState([]);
+  const [subCategories, setSubCategories] = useState([]);
+  const [loadingProduct, setLoadingProduct] = useState(isEditing);
+  const [saving, setSaving] = useState(false);
+  const existing = null;
 
   // Section 1: Name & Slug
   const [name, setName] = useState(existing?.name || '');
@@ -205,6 +202,90 @@ function ProductForm() {
     );
   };
 
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch('/api/admin/categories')
+      .then((res) => {
+        if (cancelled) return;
+        const cats = res?.categories || [];
+        const subs = cats.flatMap((c) =>
+          (c.subCategories || []).map((s) => ({
+            ...s,
+            parentCategoryId: s.categoryId,
+            parentCategoryName: c.name,
+          }))
+        );
+        setCategories(cats);
+        setSubCategories(subs);
+        if (!isEditing && cats.length > 0) {
+          setCategoryId((prev) => prev || cats[0].id);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setFormError(err.message || 'Failed to load categories.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isEditing]);
+
+  useEffect(() => {
+    if (!isEditing || !id) return;
+    let cancelled = false;
+    setLoadingProduct(true);
+    apiFetch(`/api/admin/products/${id}`)
+      .then((res) => {
+        if (cancelled || !res?.product) return;
+        const p = res.product;
+        setName(p.name || '');
+        setSlug(p.slug || '');
+        setIsFeatured(Boolean(p.isFeatured));
+        setIsNewArrival(Boolean(p.isNewArrival));
+        setCategoryId(p.categoryId || '');
+        setSelectedSubs(p.subCategoryIds || []);
+        setImages((p.defaultImages || []).map(resolveImageUrl));
+        setColors(
+          (p.colours || []).map((c) => ({
+            name: c.name,
+            hex: c.hex,
+            image: c.imageUrl ? resolveImageUrl(c.imageUrl) : '',
+          }))
+        );
+        setSizes(p.sizes || []);
+        setFallbackPrice(String(p.fallbackPrice ?? ''));
+        setDefaultInStock(p.defaultInStock !== false);
+        setDescription(p.description || '');
+        setDetailsAndCare(p.detailsAndCare || '');
+
+        const varMap = {};
+        (p.variants || []).forEach((v) => {
+          const key =
+            v.colourName && v.sizeLabel
+              ? `${v.colourName}|${v.sizeLabel}`
+              : v.colourName || v.sizeLabel || '';
+          if (key) {
+            varMap[key] = {
+              price:
+                v.priceOverride !== null && v.priceOverride !== undefined
+                  ? v.priceOverride
+                  : '',
+              inStock: v.inStock !== false,
+            };
+          }
+        });
+        setVariants(varMap);
+      })
+      .catch((err) => {
+        if (!cancelled) setFormError(err.message || 'Failed to load product.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingProduct(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isEditing, id]);
+
   // Gallery handlers
   const handleAddGalleryUrl = () => {
     const u = imageUrlInput.trim();
@@ -213,13 +294,14 @@ function ProductForm() {
     setImageUrlInput('');
   };
 
-  const handleFileRead = (file, cb) => {
+  const handleFileRead = async (file, cb) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') cb(reader.result);
-    };
-    reader.readAsDataURL(file);
+    try {
+      const url = await uploadImage(file);
+      cb(url);
+    } catch (err) {
+      setFormError(err.message || 'Image upload failed.');
+    }
   };
 
   const setPrimaryImage = (idx) => {
@@ -339,12 +421,18 @@ function ProductForm() {
     });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!name.trim() || !categoryId || !fallbackPrice) {
-      setFormError(
-        'Please enter Product Name, Main Category, and Fallback Price.'
-      );
+    if (!name.trim()) {
+      setFormError('Product Name is required.');
+      return;
+    }
+    if (!fallbackPrice || Number(fallbackPrice) <= 0) {
+      setFormError('Please enter a valid Fallback Price.');
+      return;
+    }
+    if (!categoryId) {
+      setFormError('Please select a Main Category.');
       return;
     }
     if (selectedSubs.length === 0) {
@@ -352,8 +440,8 @@ function ProductForm() {
       return;
     }
     setFormError('');
+    setSaving(true);
 
-    const catObj = categories.find((c) => c.id === categoryId);
     const finalImages =
       images.length > 0
         ? images
@@ -361,58 +449,66 @@ function ProductForm() {
             'https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=900&q=80',
           ];
 
-    const cleanVariants = {};
-    const cleanVariantPrices = {};
-    let anyInStock = false;
-    combinations.forEach((comb) => {
-      const entry = variants[comb.key] || { inStock: true };
-      const isVarInStock = entry.inStock !== false;
-      if (isVarInStock) anyInStock = true;
-      const cleanEntry = { inStock: isVarInStock };
-      if (
-        entry.price !== undefined &&
-        entry.price !== '' &&
-        !Number.isNaN(Number(entry.price))
-      ) {
-        cleanEntry.price = Number(entry.price);
-        cleanVariantPrices[comb.key] = Number(entry.price);
-      }
-      cleanVariants[comb.key] = cleanEntry;
+    const subCategoryIds = selectedSubs.map((s) => {
+      const match = subCategories.find((sub) => sub.id === s || sub.name === s);
+      return match ? match.id : s;
     });
 
-    const resolvedInStock =
-      combinations.length > 0 ? anyInStock : defaultInStock;
+    const variantsPayload = combinations.map((comb) => {
+      const entry = variants[comb.key] || { inStock: true };
+      const hasPrice =
+        entry.price !== undefined &&
+        entry.price !== '' &&
+        !Number.isNaN(Number(entry.price));
+      return {
+        colourName: comb.color || null,
+        sizeLabel: comb.size || null,
+        priceOverride: hasPrice ? Number(entry.price) : null,
+        inStock: entry.inStock !== false,
+      };
+    });
 
     const payload = {
-      id: isEditing ? id : slug.trim() || `prod-${Date.now()}`,
       name: name.trim(),
       slug: slug.trim() || toSlug(name),
-      price: Number(fallbackPrice),
-      fallbackPrice: Number(fallbackPrice),
-      variantPrices: cleanVariantPrices,
-      variants: cleanVariants,
-      defaultInStock,
-      category: catObj?.name || '',
       categoryId,
-      subCategories: selectedSubs,
-      images: finalImages,
-      image: finalImages[0],
-      colors,
-      sizes,
-      inStock: resolvedInStock,
-      isFeatured,
-      isNewArrival,
+      subCategoryIds,
+      fallbackPrice: Number(fallbackPrice),
+      defaultInStock,
+      defaultImages: finalImages,
       description: description.trim(),
       detailsAndCare: detailsAndCare.trim(),
+      isFeatured,
+      isNewArrival,
+      colours: colors.map((c) => ({
+        name: c.name,
+        hex: c.hex,
+        imageUrl: c.image || null,
+      })),
+      sizes,
+      variants: variantsPayload,
     };
 
-    const updated = isEditing
-      ? products.map((p) => (p.id === id ? payload : p))
-      : [payload, ...products];
-
-    adminStore.saveProducts(updated);
-    setToast(isEditing ? 'Product updated' : 'Product created');
-    setTimeout(() => navigate('/products'), 400);
+    try {
+      if (isEditing) {
+        await apiFetch(`/api/admin/products/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+        setToast('Product updated');
+      } else {
+        await apiFetch('/api/admin/products', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        setToast('Product created');
+      }
+      setTimeout(() => navigate('/products'), 400);
+    } catch (err) {
+      setFormError(err.message || 'Failed to save product.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (

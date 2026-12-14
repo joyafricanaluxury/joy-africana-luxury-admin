@@ -1,6 +1,6 @@
-import { useState, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { Search, X } from 'lucide-react';
-import { adminStore } from '../services/adminStore';
+import { apiFetch } from '../services/api';
 import { formatNaira } from '../data/seed';
 import './CustomersManager.css';
 
@@ -12,34 +12,69 @@ function getInitials(name = '') {
 }
 
 function CustomersManager() {
-  const [customers] = useState(() => adminStore.getCustomers());
-  const [orders] = useState(() => adminStore.getOrders());
+  const [customers, setCustomers] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [providerFilter, setProviderFilter] = useState('all');
   const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [customerOrders, setCustomerOrders] = useState([]);
 
-  const filteredCustomers = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return customers.filter((c) => {
-      if (providerFilter !== 'all' && c.provider !== providerFilter) {
-        return false;
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const params = new URLSearchParams();
+      if (searchQuery.trim()) params.set('search', searchQuery.trim());
+      if (providerFilter !== 'all') params.set('provider', providerFilter);
+      const qs = params.toString();
+      apiFetch(`/api/admin/customers${qs ? `?${qs}` : ''}`)
+        .then((res) => {
+          const items = (res?.items || []).map((c) => ({
+            ...c,
+            provider: c.authProvider,
+            joinedDate: c.createdAt,
+            savedAddress: {
+              region: c.savedRegion || '',
+              streetAddress: c.savedStreetAddress || '',
+            },
+          }));
+          setCustomers(items);
+        })
+        .catch(() => {});
+    }, 200);
+    return () => clearTimeout(t);
+  }, [searchQuery, providerFilter]);
+
+  const filteredCustomers = customers;
+
+  const handleSelectCustomer = async (cust) => {
+    setSelectedCustomer(cust);
+    setCustomerOrders([]);
+    try {
+      const res = await apiFetch(`/api/admin/customers/${cust.id}`);
+      if (res?.customer) {
+        const c = res.customer;
+        setSelectedCustomer({
+          ...c,
+          provider: c.authProvider,
+          joinedDate: c.createdAt,
+          savedAddress: c.savedDeliveryZone
+            ? {
+                ...c.savedDeliveryZone,
+                streetAddress: c.savedStreetAddress || '',
+              }
+            : { streetAddress: c.savedStreetAddress || '' },
+        });
       }
-      if (!q) return true;
-      return (
-        c.name.toLowerCase().includes(q) ||
-        c.email.toLowerCase().includes(q) ||
-        c.phone.toLowerCase().includes(q)
+      setCustomerOrders(
+        (res?.orders || []).map((o) => ({
+          ...o,
+          total: o.totalAmount,
+          status: o.orderStatus,
+          date: o.createdAt,
+        }))
       );
-    });
-  }, [customers, searchQuery, providerFilter]);
-
-  const customerOrders = useMemo(() => {
-    if (!selectedCustomer) return [];
-    return orders.filter(
-      (o) =>
-        o.customer.toLowerCase() === selectedCustomer.name.toLowerCase()
-    );
-  }, [orders, selectedCustomer]);
+    } catch {
+      // ignore
+    }
+  };
 
   return (
     <div className="cust-page">
@@ -121,7 +156,7 @@ function CustomersManager() {
                   <button
                     type="button"
                     className="cm-action-btn"
-                    onClick={() => setSelectedCustomer(cust)}
+                    onClick={() => handleSelectCustomer(cust)}
                   >
                     View Details
                   </button>

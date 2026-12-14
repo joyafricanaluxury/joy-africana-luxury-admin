@@ -1,6 +1,6 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { Plus, Search, Pencil, Trash2, X, MapPin } from 'lucide-react';
-import { adminStore } from '../services/adminStore';
+import { apiFetch } from '../services/api';
 import { formatNaira } from '../data/seed';
 import {
   COUNTRIES,
@@ -25,8 +25,14 @@ const TIMEFRAME_PRESETS = [
 ];
 
 function DeliveryManager() {
-  const [zones, setZones] = useState(() => adminStore.getDeliveryZones());
-  const [pickup, setPickup] = useState(() => adminStore.getPickupSettings());
+  const [zones, setZones] = useState([]);
+  const [pickup, setPickup] = useState({
+    enabled: true,
+    address:
+      'Mercigold Plaza, opposite Jedo Housing Estate, Lugbe, Airport Road, Abuja, Nigeria',
+    fee: 0,
+    instructions: '',
+  });
   const [editingPickup, setEditingPickup] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -46,17 +52,77 @@ function DeliveryManager() {
   const [isActive, setIsActive] = useState(true);
   const [modalError, setModalError] = useState('');
 
+  const loadZones = async () => {
+    try {
+      const params = new URLSearchParams();
+      if (searchQuery.trim()) params.set('search', searchQuery.trim());
+      if (scopeFilter !== 'all') {
+        params.set(
+          'scope',
+          scopeFilter === 'nigeria-other' ? 'other_nigeria' : scopeFilter
+        );
+      }
+      const qs = params.toString();
+      const res = await apiFetch(`/api/admin/delivery-zones${qs ? `?${qs}` : ''}`);
+      setZones(res?.zones || []);
+    } catch (err) {
+      setToast(err.message || 'Failed to load delivery zones.');
+    }
+  };
+
+  useEffect(() => {
+    apiFetch('/api/admin/store-settings')
+      .then((res) => {
+        if (res?.settings) {
+          setPickup({
+            enabled: res.settings.pickupEnabled,
+            address: res.settings.pickupAddress,
+            fee: res.settings.pickupFee,
+            instructions: res.settings.pickupInstructions || '',
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      loadZones();
+    }, 200);
+    return () => clearTimeout(t);
+  }, [searchQuery, scopeFilter]);
+
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 2800);
     return () => clearTimeout(t);
   }, [toast]);
 
-  const handleSavePickup = (e) => {
+  const handleSavePickup = async (e) => {
     e.preventDefault();
-    adminStore.savePickupSettings(pickup);
-    setEditingPickup(false);
-    setToast('Store pickup settings saved');
+    try {
+      const res = await apiFetch('/api/admin/store-settings', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          pickupEnabled: Boolean(pickup.enabled),
+          pickupAddress: pickup.address,
+          pickupFee: Number(pickup.fee) || 0,
+          pickupInstructions: pickup.instructions || '',
+        }),
+      });
+      if (res?.settings) {
+        setPickup({
+          enabled: res.settings.pickupEnabled,
+          address: res.settings.pickupAddress,
+          fee: res.settings.pickupFee,
+          instructions: res.settings.pickupInstructions || '',
+        });
+      }
+      setEditingPickup(false);
+      setToast('Store pickup settings saved');
+    } catch (err) {
+      setToast(err.message || 'Failed to save store pickup settings.');
+    }
   };
 
   const openAddZone = () => {
@@ -121,33 +187,15 @@ function DeliveryManager() {
     setRegion('');
   };
 
-  const handleSaveZone = (e) => {
+  const handleSaveZone = async (e) => {
     e.preventDefault();
     if (!region || fee === '') {
       setModalError('Please select a Region / Area and enter a delivery fee.');
       return;
     }
-
-    const isDuplicate = zones.some(
-      (z) =>
-        z.id !== editingZone?.id &&
-        z.country === country &&
-        z.state === stateName &&
-        z.city === city &&
-        z.region === region
-    );
-    if (isDuplicate) {
-      setModalError(
-        `A delivery zone for ${region}, ${city}, ${stateName} already exists.`
-      );
-      return;
-    }
     setModalError('');
 
     const payload = {
-      id: editingZone
-        ? editingZone.id
-        : `${region.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}`,
       country: country.trim() || 'Nigeria',
       state: stateName.trim(),
       city: city.trim(),
@@ -157,61 +205,56 @@ function DeliveryManager() {
       isActive,
     };
 
-    const updated = editingZone
-      ? zones.map((z) => (z.id === editingZone.id ? payload : z))
-      : [payload, ...zones];
-
-    setZones(updated);
-    adminStore.saveDeliveryZones(updated);
-    setModalOpen(false);
-    setToast(
-      editingZone
-        ? `Updated zone "${payload.region}"`
-        : `Added zone "${payload.region}"`
-    );
-  };
-
-  const handleToggleZoneActive = (zone) => {
-    const updated = zones.map((z) =>
-      z.id === zone.id ? { ...z, isActive: !z.isActive } : z
-    );
-    setZones(updated);
-    adminStore.saveDeliveryZones(updated);
-    setToast(
-      `"${zone.region}" ${!zone.isActive ? 'activated' : 'paused'}`
-    );
-  };
-
-  const handleDeleteZone = (zone) => {
-    if (!window.confirm(`Delete delivery zone "${zone.region}"?`)) return;
-    const updated = zones.filter((z) => z.id !== zone.id);
-    setZones(updated);
-    adminStore.saveDeliveryZones(updated);
-    setToast(`Deleted zone "${zone.region}"`);
-  };
-
-  const filteredZones = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return zones.filter((z) => {
-      if (scopeFilter === 'abuja') {
-        if (z.country !== 'Nigeria' || z.city !== 'Abuja') return false;
-      } else if (scopeFilter === 'nigeria-other') {
-        if (z.country !== 'Nigeria' || z.city === 'Abuja') return false;
-      } else if (scopeFilter === 'international') {
-        if (z.country === 'Nigeria') return false;
-      } else if (scopeFilter === 'paused') {
-        if (z.isActive) return false;
+    try {
+      if (editingZone) {
+        await apiFetch(`/api/admin/delivery-zones/${editingZone.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+        setToast(`Updated zone "${payload.region}"`);
+      } else {
+        await apiFetch('/api/admin/delivery-zones', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        setToast(`Added zone "${payload.region}"`);
       }
+      setModalOpen(false);
+      await loadZones();
+    } catch (err) {
+      setModalError(err.message || 'Failed to save delivery zone.');
+    }
+  };
 
-      if (!q) return true;
-      return (
-        z.region.toLowerCase().includes(q) ||
-        z.city.toLowerCase().includes(q) ||
-        z.state.toLowerCase().includes(q) ||
-        z.country.toLowerCase().includes(q)
+  const handleToggleZoneActive = async (zone) => {
+    try {
+      await apiFetch(`/api/admin/delivery-zones/${zone.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: !zone.isActive }),
+      });
+      setToast(
+        `"${zone.region}" ${!zone.isActive ? 'activated' : 'paused'}`
       );
-    });
-  }, [zones, scopeFilter, searchQuery]);
+      await loadZones();
+    } catch (err) {
+      setToast(err.message || 'Failed to update zone.');
+    }
+  };
+
+  const handleDeleteZone = async (zone) => {
+    if (!window.confirm(`Delete delivery zone "${zone.region}"?`)) return;
+    try {
+      await apiFetch(`/api/admin/delivery-zones/${zone.id}`, {
+        method: 'DELETE',
+      });
+      setToast(`Deleted zone "${zone.region}"`);
+      await loadZones();
+    } catch (err) {
+      setToast(err.message || 'Failed to delete zone.');
+    }
+  };
+
+  const filteredZones = zones;
 
   return (
     <div className="dm-page">

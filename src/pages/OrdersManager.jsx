@@ -1,6 +1,6 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { Search, X, MessageCircle } from 'lucide-react';
-import { adminStore } from '../services/adminStore';
+import { apiFetch, triggerNotificationsRefresh } from '../services/api';
 import { formatNaira } from '../data/seed';
 import './OrdersManager.css';
 
@@ -22,14 +22,60 @@ const ORDER_STATUSES = [
 ];
 
 function OrdersManager() {
-  const [orders, setOrders] = useState(() => adminStore.getOrders());
+  const [orders, setOrders] = useState([]);
+  const [counts, setCounts] = useState({
+    all: 0,
+    processing: 0,
+    outForDelivery: 0,
+    readyForPickup: 0,
+    delivered: 0,
+    cancelled: 0,
+  });
+  const [loading, setLoading] = useState(true);
   const [statusTab, setStatusTab] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [fulfillmentFilter, setFulfillmentFilter] = useState('all');
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [selectedStatus, setSelectedStatus] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
   const [toast, setToast] = useState(null);
+
+  const loadOrders = async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (statusTab !== 'All') params.set('orderStatus', statusTab);
+      if (fulfillmentFilter !== 'all') params.set('deliveryMethod', fulfillmentFilter);
+      if (searchQuery.trim()) params.set('search', searchQuery.trim());
+
+      const qs = params.toString();
+      const res = await apiFetch(`/api/admin/orders${qs ? `?${qs}` : ''}`);
+      const mapped = (res?.items || []).map((o) => ({
+        ...o,
+        customer: o.customerName,
+        email: o.customerEmail,
+        phone: o.customerPhone,
+        region: o.shippingRegion,
+        total: o.totalAmount,
+        status: o.orderStatus,
+        date: o.createdAt,
+      }));
+      setOrders(mapped);
+      if (res?.counts) setCounts(res.counts);
+    } catch (err) {
+      setToast(err.message || 'Failed to load orders.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      loadOrders();
+    }, 200);
+    return () => clearTimeout(t);
+  }, [statusTab, fulfillmentFilter, searchQuery]);
 
   useEffect(() => {
     if (!toast) return;
@@ -37,41 +83,62 @@ function OrdersManager() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const filteredOrders = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return orders.filter((o) => {
-      if (statusTab !== 'All' && o.status !== statusTab) return false;
-      if (
-        fulfillmentFilter !== 'all' &&
-        o.deliveryMethod !== fulfillmentFilter
-      ) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        o.orderNumber.toLowerCase().includes(q) ||
-        o.customer.toLowerCase().includes(q) ||
-        (o.phone && o.phone.toLowerCase().includes(q))
-      );
-    });
-  }, [orders, statusTab, fulfillmentFilter, searchQuery]);
+  const filteredOrders = orders;
 
-  const openOrderDrawer = (order) => {
+  const openOrderDrawer = async (order) => {
     setSelectedOrder(order);
     setSelectedStatus(order.status);
     setConfirmOpen(false);
+    try {
+      const detail = await apiFetch(`/api/admin/orders/${order.id}`);
+      if (detail?.order) {
+        const o = detail.order;
+        setSelectedOrder({
+          ...o,
+          customer: o.customerName,
+          email: o.customerEmail,
+          phone: o.customerPhone,
+          region: o.shippingRegion,
+          streetAddress: o.shippingStreetAddress,
+          total: o.totalAmount,
+          status: o.orderStatus,
+          date: o.createdAt,
+          items: (detail.items || []).map((it) => ({
+            ...it,
+            name: it.productNameSnapshot,
+            color: it.colourNameSnapshot,
+            size: it.sizeLabelSnapshot,
+            price: it.unitPriceSnapshot,
+          })),
+          statusHistory: detail.statusHistory || [],
+        });
+        setSelectedStatus(o.orderStatus);
+      }
+    } catch (err) {
+      setToast(err.message || 'Failed to load order details.');
+    }
   };
 
-  const handleConfirmStatusUpdate = () => {
+  const handleConfirmStatusUpdate = async () => {
     if (!selectedOrder) return;
-    const updated = orders.map((o) =>
-      o.id === selectedOrder.id ? { ...o, status: selectedStatus } : o
-    );
-    setOrders(updated);
-    adminStore.saveOrders(updated);
-    setSelectedOrder({ ...selectedOrder, status: selectedStatus });
-    setConfirmOpen(false);
-    setToast(`Order #${selectedOrder.orderNumber} updated to "${selectedStatus}"`);
+    setUpdatingStatus(true);
+    try {
+      await apiFetch(`/api/admin/orders/${selectedOrder.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ orderStatus: selectedStatus }),
+      });
+      setSelectedOrder((prev) =>
+        prev ? { ...prev, status: selectedStatus, orderStatus: selectedStatus } : null
+      );
+      setConfirmOpen(false);
+      setToast(`Order #${selectedOrder.orderNumber} updated to "${selectedStatus}"`);
+      triggerNotificationsRefresh();
+      await loadOrders();
+    } catch (err) {
+      setToast(err.message || 'Failed to update order status.');
+    } finally {
+      setUpdatingStatus(false);
+    }
   };
 
   return (

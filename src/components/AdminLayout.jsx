@@ -13,7 +13,12 @@ import {
   X,
   Bell,
 } from 'lucide-react';
-import { adminAuth, adminStore } from '../services/adminStore';
+import {
+  ADMIN_NOTIFICATIONS_EVENT,
+  apiFetch,
+  clearAdminSession,
+  getAdminToken,
+} from '../services/api';
 import './AdminLayout.css';
 
 const NAV_ITEMS = [
@@ -29,26 +34,53 @@ const NAV_ITEMS = [
 function AdminLayout() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [, setTick] = useState(0);
+  const [notifications, setNotifications] = useState({
+    totalUnreadCount: 0,
+    pendingOrders: [],
+    unreadInquiries: [],
+  });
   const navigate = useNavigate();
 
-  useEffect(() => {
-    const onStoreUpdate = () => setTick((t) => t + 1);
-    window.addEventListener('jal-admin-store-updated', onStoreUpdate);
-    return () =>
-      window.removeEventListener('jal-admin-store-updated', onStoreUpdate);
-  }, []);
+  const loadNotifications = async () => {
+    try {
+      const data = await apiFetch('/api/admin/dashboard');
+      if (data?.notifications) {
+        setNotifications(data.notifications);
+      }
+    } catch {
+      // Handled by apiFetch 401 redirect or silent fallback
+    }
+  };
 
-  const pendingOrders = adminStore
-    .getOrders()
-    .filter((o) => o.status === 'Processing');
-  const unreadInquiries = adminStore
-    .getInquiries()
-    .filter((i) => i.status === 'Unread');
-  const totalAlerts = pendingOrders.length + unreadInquiries.length;
+  useEffect(() => {
+    const token = getAdminToken();
+    if (!token) {
+      navigate('/login', { replace: true });
+      return;
+    }
+
+    apiFetch('/api/admin/auth/me')
+      .then(() => {
+        loadNotifications();
+      })
+      .catch(() => {
+        clearAdminSession();
+        navigate('/login', { replace: true });
+      });
+
+    const onRefresh = () => loadNotifications();
+    window.addEventListener(ADMIN_NOTIFICATIONS_EVENT, onRefresh);
+    return () => {
+      window.removeEventListener(ADMIN_NOTIFICATIONS_EVENT, onRefresh);
+    };
+  }, [navigate]);
+
+  const pendingOrders = notifications.pendingOrders || [];
+  const unreadInquiries = notifications.unreadInquiries || [];
+  const totalAlerts = notifications.totalUnreadCount || 0;
 
   const handleLogout = () => {
-    adminAuth.logout();
+    clearAdminSession();
     navigate('/login', { replace: true });
   };
 

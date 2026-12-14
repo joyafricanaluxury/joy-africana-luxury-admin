@@ -1,13 +1,14 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Search, Pencil, Trash2 } from 'lucide-react';
-import { adminStore } from '../services/adminStore';
+import { apiFetch, resolveImageUrl } from '../services/api';
 import { formatNaira } from '../data/seed';
 import './ProductsManager.css';
 
 function ProductsManager() {
-  const [products, setProducts] = useState(() => adminStore.getProducts());
-  const [categories] = useState(() => adminStore.getCategories());
+  const [products, setProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [catFilter, setCatFilter] = useState('all');
@@ -15,41 +16,68 @@ function ProductsManager() {
   const [toast, setToast] = useState(null);
 
   useEffect(() => {
+    apiFetch('/api/admin/categories')
+      .then((res) => setCategories(res?.categories || []))
+      .catch(() => {});
+  }, []);
+
+  const loadProducts = async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (searchQuery.trim()) params.set('search', searchQuery.trim());
+      if (catFilter !== 'all') params.set('categoryId', catFilter);
+      if (stockFilter === 'in') params.set('stockStatus', 'in_stock');
+      else if (stockFilter === 'out') params.set('stockStatus', 'out_of_stock');
+
+      const qs = params.toString();
+      const res = await apiFetch(`/api/admin/products${qs ? `?${qs}` : ''}`);
+      const items = (res?.products || []).map((p) => {
+        const hasVariants = p.totalVariants > 0;
+        const inStock = hasVariants ? p.inStockVariants > 0 : p.defaultInStock;
+        return {
+          ...p,
+          price: p.fallbackPrice,
+          image: resolveImageUrl(p.defaultImages?.[0] || ''),
+          inStock,
+          categoryName: p.category?.name || '',
+          subCategoryNames: (p.subCategories || []).map((s) => s.name),
+        };
+      });
+      setProducts(items);
+    } catch (err) {
+      setToast(err.message || 'Failed to load products.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      loadProducts();
+    }, 200);
+    return () => clearTimeout(t);
+  }, [searchQuery, catFilter, stockFilter]);
+
+  useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 2800);
     return () => clearTimeout(t);
   }, [toast]);
 
-  const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return products.filter((p) => {
-      if (catFilter !== 'all' && p.category !== catFilter) return false;
-      if (stockFilter === 'in' && !p.inStock) return false;
-      if (stockFilter === 'out' && p.inStock) return false;
-      if (!q) return true;
-      const inName = p.name.toLowerCase().includes(q);
-      const inSubs = p.subCategories?.some((s) => s.toLowerCase().includes(q));
-      return inName || inSubs;
-    });
-  }, [products, catFilter, stockFilter, searchQuery]);
+  const filteredProducts = products;
 
-  const handleToggleStock = (prod) => {
-    const updated = products.map((p) =>
-      p.id === prod.id ? { ...p, inStock: !p.inStock } : p
-    );
-    setProducts(updated);
-    adminStore.saveProducts(updated);
-    setToast(
-      `"${prod.name}" marked ${!prod.inStock ? 'In Stock' : 'Out of Stock'}`
-    );
-  };
-
-  const handleDeleteProduct = (prod) => {
+  const handleDeleteProduct = async (prod) => {
     if (!window.confirm(`Delete "${prod.name}"?`)) return;
-    const updated = products.filter((p) => p.id !== prod.id);
-    setProducts(updated);
-    adminStore.saveProducts(updated);
-    setToast(`Deleted "${prod.name}"`);
+    try {
+      await apiFetch(`/api/admin/products/${prod.id}`, {
+        method: 'DELETE',
+      });
+      setToast(`Deleted "${prod.name}"`);
+      await loadProducts();
+    } catch (err) {
+      setToast(err.message || 'Failed to delete product.');
+    }
   };
 
   return (
@@ -108,9 +136,9 @@ function ProductsManager() {
             key={cat.id}
             type="button"
             className={`cm-filter-pill ${
-              catFilter === cat.name ? 'is-active' : ''
+              catFilter === cat.id ? 'is-active' : ''
             }`}
-            onClick={() => setCatFilter(cat.name)}
+            onClick={() => setCatFilter(cat.id)}
           >
             {cat.name}
           </button>
@@ -123,8 +151,8 @@ function ProductsManager() {
           <p className="pm-empty">No products match your current filters.</p>
         ) : (
           filteredProducts.map((prod) => {
-            const thumb = prod.images?.[0] || prod.image;
-            const colorCount = prod.colors?.length || 0;
+            const thumb = prod.image;
+            const colorCount = prod.coloursCount || 0;
             const sizeList = prod.sizes?.length ? prod.sizes.join(', ') : null;
             const varSummary =
               colorCount || sizeList

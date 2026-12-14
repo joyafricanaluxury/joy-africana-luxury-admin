@@ -1,6 +1,6 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { Search, X, Copy, Mail, Trash2 } from 'lucide-react';
-import { adminStore } from '../services/adminStore';
+import { apiFetch, triggerNotificationsRefresh } from '../services/api';
 import './InquiriesManager.css';
 
 const STATUS_TABS = ['All', 'Unread', 'Resolved'];
@@ -14,12 +14,40 @@ const TOPICS = [
 ];
 
 function InquiriesManager() {
-  const [inquiries, setInquiries] = useState(() => adminStore.getInquiries());
+  const [inquiries, setInquiries] = useState([]);
+  const [counts, setCounts] = useState({ all: 0, unread: 0, resolved: 0 });
   const [statusTab, setStatusTab] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [topicFilter, setTopicFilter] = useState('All Topics');
   const [selectedInquiry, setSelectedInquiry] = useState(null);
   const [toast, setToast] = useState(null);
+
+  const loadInquiries = async () => {
+    try {
+      const params = new URLSearchParams();
+      if (statusTab !== 'All') params.set('status', statusTab);
+      if (topicFilter !== 'All Topics') params.set('topic', topicFilter);
+      if (searchQuery.trim()) params.set('search', searchQuery.trim());
+      const qs = params.toString();
+      const res = await apiFetch(`/api/admin/inquiries${qs ? `?${qs}` : ''}`);
+      const mapped = (res?.items || []).map((i) => ({
+        ...i,
+        name: i.fullName,
+        date: i.createdAt,
+      }));
+      setInquiries(mapped);
+      if (res?.counts) setCounts(res.counts);
+    } catch (err) {
+      setToast(err.message || 'Failed to load inquiries.');
+    }
+  };
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      loadInquiries();
+    }, 200);
+    return () => clearTimeout(t);
+  }, [statusTab, topicFilter, searchQuery]);
 
   useEffect(() => {
     if (!toast) return;
@@ -27,47 +55,44 @@ function InquiriesManager() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const unreadCount = inquiries.filter((i) => i.status === 'Unread').length;
+  const unreadCount = counts.unread ?? 0;
+  const filteredInquiries = inquiries;
 
-  const filteredInquiries = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return inquiries.filter((inq) => {
-      if (statusTab !== 'All' && inq.status !== statusTab) return false;
-      if (topicFilter !== 'All Topics' && inq.topic !== topicFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        inq.name.toLowerCase().includes(q) ||
-        inq.email.toLowerCase().includes(q) ||
-        (inq.orderNumber && inq.orderNumber.toLowerCase().includes(q)) ||
-        inq.message.toLowerCase().includes(q)
-      );
-    });
-  }, [inquiries, statusTab, topicFilter, searchQuery]);
-
-  const handleToggleStatus = (inq) => {
+  const handleToggleStatus = async (inq) => {
     const nextStatus = inq.status === 'Unread' ? 'Resolved' : 'Unread';
-    const updated = inquiries.map((i) =>
-      i.id === inq.id ? { ...i, status: nextStatus } : i
-    );
-    setInquiries(updated);
-    adminStore.saveInquiries(updated);
-    setSelectedInquiry({ ...inq, status: nextStatus });
-    setToast(
-      nextStatus === 'Resolved'
-        ? 'Inquiry marked as Resolved'
-        : 'Inquiry reopened as Unread'
-    );
+    try {
+      await apiFetch(`/api/admin/inquiries/${inq.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      setSelectedInquiry((prev) =>
+        prev ? { ...prev, status: nextStatus } : null
+      );
+      setToast(
+        nextStatus === 'Resolved'
+          ? 'Inquiry marked as Resolved'
+          : 'Inquiry reopened as Unread'
+      );
+      triggerNotificationsRefresh();
+      await loadInquiries();
+    } catch (err) {
+      setToast(err.message || 'Failed to update inquiry status.');
+    }
   };
 
-  const handleDeleteInquiry = (inq) => {
+  const handleDeleteInquiry = async (inq) => {
     if (!window.confirm(`Delete inquiry from "${inq.name}"?`)) return;
-    const updated = inquiries.filter((i) => i.id !== inq.id);
-    setInquiries(updated);
-    adminStore.saveInquiries(updated);
-    setSelectedInquiry(null);
-    setToast('Inquiry deleted');
+    try {
+      await apiFetch(`/api/admin/inquiries/${inq.id}`, {
+        method: 'DELETE',
+      });
+      setSelectedInquiry(null);
+      setToast('Inquiry deleted');
+      triggerNotificationsRefresh();
+      await loadInquiries();
+    } catch (err) {
+      setToast(err.message || 'Failed to delete inquiry.');
+    }
   };
 
   const handleCopyEmail = (email) => {

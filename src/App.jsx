@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { adminAuth } from './services/adminStore';
+import { getAdminToken } from './services/api';
 import AdminLayout from './components/AdminLayout';
 import AdminLogin from './pages/AdminLogin';
 import Dashboard from './pages/Dashboard';
@@ -12,8 +12,8 @@ import DeliveryManager from './pages/DeliveryManager';
 import InquiriesManager from './pages/InquiriesManager';
 
 function RequireAuth({ children }) {
-  const session = adminAuth.getSession();
-  if (!session) {
+  const token = getAdminToken();
+  if (!token) {
     return <Navigate to="/login" replace />;
   }
   return children;

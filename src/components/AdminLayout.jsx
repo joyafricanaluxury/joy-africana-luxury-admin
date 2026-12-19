@@ -8,6 +8,7 @@ import {
   Users,
   MapPin,
   MessageSquare,
+  Mail,
   LogOut,
   Menu,
   X,
@@ -29,6 +30,7 @@ const NAV_ITEMS = [
   { to: '/customers', label: 'Customers', icon: Users },
   { to: '/delivery', label: 'Delivery Zones', icon: MapPin },
   { to: '/inquiries', label: 'Inquiries', icon: MessageSquare },
+  { to: '/newsletter', label: 'Newsletter', icon: Mail },
 ];
 
 function AdminLayout() {

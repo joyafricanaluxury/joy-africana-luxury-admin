@@ -10,6 +10,7 @@ import OrdersManager from './pages/OrdersManager';
 import CustomersManager from './pages/CustomersManager';
 import DeliveryManager from './pages/DeliveryManager';
 import InquiriesManager from './pages/InquiriesManager';
+import NewsletterManager from './pages/NewsletterManager';
 
 function RequireAuth({ children }) {
   const token = getAdminToken();
@@ -72,6 +73,10 @@ function App() {
           <Route
             path="inquiries"
             element={<InquiriesManager />}
+          />
+          <Route
+            path="newsletter"
+            element={<NewsletterManager />}
           />
         </Route>
       </Routes>

@@ -303,9 +303,7 @@ function CategoriesManager() {
             const subCount = subCategories.filter(
               (s) => s.parentCategoryId === cat.id
             ).length;
-            const prodCount = products.filter(
-              (p) => p.category === cat.name
-            ).length;
+            const prodCount = cat.productCount ?? 0;
 
             return (
               <article key={cat.id} className="cm-card">
@@ -375,9 +373,7 @@ function CategoriesManager() {
 
           <div className="cm-list">
             {filteredSubs.map((sub) => {
-              const prodCount = products.filter((p) =>
-                p.subCategories?.includes(sub.name)
-              ).length;
+              const prodCount = sub.productCount ?? 0;
 
               return (
                 <article key={sub.id} className="cm-card">

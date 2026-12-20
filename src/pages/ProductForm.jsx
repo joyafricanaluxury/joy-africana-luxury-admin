@@ -99,6 +99,7 @@ function ProductForm() {
   const [subCategories, setSubCategories] = useState([]);
   const [loadingProduct, setLoadingProduct] = useState(isEditing);
   const [saving, setSaving] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const existing = null;
 
   // Section 1: Name & Slug
@@ -296,11 +297,14 @@ function ProductForm() {
 
   const handleFileRead = async (file, cb) => {
     if (!file) return;
+    setUploadingImage(true);
     try {
       const url = await uploadImage(file);
       cb(url);
     } catch (err) {
       setFormError(err.message || 'Image upload failed.');
+    } finally {
+      setUploadingImage(false);
     }
   };
 
@@ -1162,6 +1166,29 @@ function ProductForm() {
                     }
                   />
                 </label>
+                {uploadingImage && (
+                  <div style={{ marginTop: '8px' }}>
+                    <div
+                      style={{
+                        height: '4px',
+                        width: '100%',
+                        backgroundColor: '#F3E4EE',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          height: '100%',
+                          width: '65%',
+                          backgroundColor: '#D47A98',
+                        }}
+                      />
+                    </div>
+                    <p style={{ fontSize: '12px', color: '#8E5EA2', marginTop: '4px' }}>
+                      Uploading image…
+                    </p>
+                  </div>
+                )}
               </div>
 
               {cImage && (

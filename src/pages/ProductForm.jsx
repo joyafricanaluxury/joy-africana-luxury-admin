@@ -469,7 +469,10 @@ function ProductForm() {
           typeof comb.color === 'string'
             ? comb.color
             : comb.color?.name || null,
-        sizeLabel: comb.size || null,
+        sizeLabel:
+          typeof comb.size === 'string'
+            ? comb.size
+            : comb.size?.label || comb.size?.name || null,
         priceOverride: hasPrice ? Number(entry.price) : null,
         inStock: entry.inStock !== false,
       };

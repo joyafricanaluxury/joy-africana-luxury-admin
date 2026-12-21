@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Search, X, MessageCircle } from 'lucide-react';
-import { apiFetch, triggerNotificationsRefresh } from '../services/api';
+import { apiFetch, resolveImageUrl, triggerNotificationsRefresh } from '../services/api';
 import { formatNaira } from '../data/seed';
 import './OrdersManager.css';
 
@@ -99,15 +99,26 @@ function OrdersManager() {
           email: o.customerEmail,
           phone: o.customerPhone,
           region: o.shippingRegion,
-          streetAddress: o.shippingStreetAddress,
+          shippingAddress:
+            o.deliveryMethod === 'doorstep'
+              ? {
+                  streetAddress: o.shippingStreetAddress || '',
+                  region: o.shippingRegion || '',
+                  city: o.shippingCity || '',
+                  state: o.shippingState || '',
+                  country: o.shippingCountry || '',
+                  notes: o.deliveryNotes || '',
+                }
+              : null,
           total: o.totalAmount,
           status: o.orderStatus,
           date: o.createdAt,
           items: (detail.items || []).map((it) => ({
             ...it,
             name: it.productNameSnapshot,
-            color: it.colourNameSnapshot,
-            size: it.sizeLabelSnapshot,
+            selectedColor: it.colourNameSnapshot,
+            selectedSize: it.sizeLabelSnapshot,
+            image: resolveImageUrl(it.imageUrlSnapshot || ''),
             price: it.unitPriceSnapshot,
           })),
           statusHistory: detail.statusHistory || [],
@@ -150,17 +161,22 @@ function OrdersManager() {
             <span className="dash-eyebrow">Fulfillment</span>
             <h1 className="dash-title">Orders</h1>
           </div>
-          <span className="pm-count-badge">{orders.length}</span>
+          <span className="pm-count-badge">{counts.all}</span>
         </div>
       </div>
 
       {/* Flush-Underline Status Tabs */}
       <div className="om-tabs-bar" role="tablist">
         {STATUS_TABS.map((tab) => {
-          const count =
-            tab === 'All'
-              ? orders.length
-              : orders.filter((o) => o.status === tab).length;
+          const countMap = {
+            All: counts.all,
+            Processing: counts.processing,
+            'Out for Delivery': counts.outForDelivery,
+            'Ready for Pickup': counts.readyForPickup,
+            Delivered: counts.delivered,
+            Cancelled: counts.cancelled,
+          };
+          const count = countMap[tab] ?? 0;
           return (
             <button
               key={tab}
@@ -197,8 +213,8 @@ function OrdersManager() {
           aria-label="Filter by fulfillment method"
         >
           <option value="all">All Fulfillment</option>
-          <option value="Doorstep Delivery">Doorstep Delivery</option>
-          <option value="Pick Up at the Store">Pick Up at the Store</option>
+          <option value="doorstep">Doorstep Delivery</option>
+          <option value="pickup">Pick Up at the Store</option>
         </select>
       </div>
 
@@ -210,15 +226,17 @@ function OrdersManager() {
           filteredOrders.map((order) => {
             const statusSlug = order.status.toLowerCase().replace(/\s+/g, '-');
             const itemCount =
-              order.items?.reduce((sum, i) => sum + i.quantity, 0) || 1;
+              order.itemCount ??
+              order.items?.reduce((sum, i) => sum + i.quantity, 0) ??
+              1;
             const formattedDate = new Date(order.date).toLocaleDateString(
               'en-NG',
               { month: 'short', day: 'numeric', year: 'numeric' }
             );
             const fulfillmentText =
-              order.deliveryMethod === 'Pick Up at the Store'
+              order.deliveryMethod === 'pickup'
                 ? 'Pick Up at the Store'
-                : `Doorstep Delivery • ${order.region}`;
+                : `Doorstep Delivery • ${order.region || 'Abuja'}`;
 
             return (
               <article key={order.id} className="om-row">
@@ -353,7 +371,7 @@ function OrdersManager() {
                 )}
 
                 <div className="om-address-box">
-                  {selectedOrder.deliveryMethod === 'Pick Up at the Store' ||
+                  {selectedOrder.deliveryMethod === 'pickup' ||
                   !selectedOrder.shippingAddress ? (
                     <p>
                       <strong>Pick Up at the Store</strong> &mdash; Mercigold
@@ -476,9 +494,10 @@ function OrdersManager() {
               <button
                 type="button"
                 className="btn-primary"
+                disabled={updatingStatus}
                 onClick={handleConfirmStatusUpdate}
               >
-                Yes, Update
+                {updatingStatus ? 'Updating…' : 'Yes, Update'}
               </button>
             </div>
           </div>

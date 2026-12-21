@@ -147,28 +147,31 @@ function ProductsManager() {
 
       {/* Mobile-Friendly Product List Items */}
       <div className="pm-list-card">
-        {filteredProducts.length === 0 ? (
+        {loading ? (
+          <p className="pm-empty">Loading products…</p>
+        ) : filteredProducts.length === 0 ? (
           <p className="pm-empty">No products match your current filters.</p>
         ) : (
           filteredProducts.map((prod) => {
             const thumb = prod.image;
             const colorCount = prod.coloursCount || 0;
-            const sizeList = prod.sizes?.length ? prod.sizes.join(', ') : null;
+            const sizeCount = prod.sizesCount || 0;
             const varSummary =
-              colorCount || sizeList
+              colorCount || sizeCount
                 ? [
-                    colorCount ? `${colorCount} Colors` : null,
-                    sizeList ? `Sizes: ${sizeList}` : null,
+                    colorCount
+                      ? `${colorCount} ${colorCount === 1 ? 'Color' : 'Colors'}`
+                      : null,
+                    sizeCount
+                      ? `${sizeCount} ${sizeCount === 1 ? 'Size' : 'Sizes'}`
+                      : null,
                   ]
                     .filter(Boolean)
                     .join(' • ')
                 : 'No Variations';
 
-            const variantEntries = prod.variants
-              ? Object.values(prod.variants)
-              : [];
-            const totalVars = variantEntries.length;
-            const inVars = variantEntries.filter((v) => v.inStock !== false).length;
+            const totalVars = prod.totalVariants || 0;
+            const inVars = prod.inStockVariants || 0;
             const stockBadgeText =
               totalVars > 0
                 ? inVars === 0

@@ -293,13 +293,22 @@ function DeliveryManager() {
               <input
                 type="checkbox"
                 checked={pickup.enabled}
-                onChange={(e) => {
-                  const next = { ...pickup, enabled: e.target.checked };
+                onChange={async (e) => {
+                  const nextEnabled = e.target.checked;
+                  const next = { ...pickup, enabled: nextEnabled };
                   setPickup(next);
-                  adminStore.savePickupSettings(next);
-                  setToast(
-                    `Store pickup ${next.enabled ? 'enabled' : 'disabled'}`
-                  );
+                  try {
+                    await apiFetch('/api/admin/store-settings', {
+                      method: 'PATCH',
+                      body: JSON.stringify({ pickupEnabled: nextEnabled }),
+                    });
+                    setToast(
+                      `Store pickup ${nextEnabled ? 'enabled' : 'disabled'}`
+                    );
+                  } catch (err) {
+                    setPickup(pickup);
+                    setToast(err.message || 'Failed to update store pickup.');
+                  }
                 }}
               />
               <span>Enable Pickup</span>

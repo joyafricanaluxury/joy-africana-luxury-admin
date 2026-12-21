@@ -140,6 +140,7 @@ function CategoriesManager() {
   };
 
   const handleDeleteCategory = async (cat) => {
+    if (!window.confirm(`Delete category "${cat.name}"?`)) return;
     try {
       await apiFetch(`/api/admin/categories/${cat.id}`, {
         method: 'DELETE',
@@ -153,6 +154,10 @@ function CategoriesManager() {
 
   // Sub-Category Handlers
   const openAddSubCategory = () => {
+    if (categories.length === 0) {
+      setWarningMsg('Please create a Main Category before adding a Sub-Category.');
+      return;
+    }
     setEditingSub(null);
     setSubParentId(categories[0]?.id || '');
     setSubName('');
@@ -299,7 +304,14 @@ function CategoriesManager() {
       {/* Main Categories Tab */}
       {activeTab === 'main' && (
         <div className="cm-list">
-          {categories.map((cat) => {
+          {loading ? (
+            <p className="pm-empty">Loading categories…</p>
+          ) : categories.length === 0 ? (
+            <p className="pm-empty">
+              No categories created yet. Click &ldquo;Add Category&rdquo; to get started.
+            </p>
+          ) : (
+            categories.map((cat) => {
             const subCount = subCategories.filter(
               (s) => s.parentCategoryId === cat.id
             ).length;
@@ -340,7 +352,8 @@ function CategoriesManager() {
                 </div>
               </article>
             );
-          })}
+          })
+          )}
         </div>
       )}
 
@@ -372,7 +385,14 @@ function CategoriesManager() {
           </div>
 
           <div className="cm-list">
-            {filteredSubs.map((sub) => {
+            {loading ? (
+              <p className="pm-empty">Loading sub-categories…</p>
+            ) : filteredSubs.length === 0 ? (
+              <p className="pm-empty">
+                No sub-categories found for this filter.
+              </p>
+            ) : (
+              filteredSubs.map((sub) => {
               const prodCount = sub.productCount ?? 0;
 
               return (
@@ -409,7 +429,8 @@ function CategoriesManager() {
                   </div>
                 </article>
               );
-            })}
+            })
+            )}
           </div>
         </div>
       )}

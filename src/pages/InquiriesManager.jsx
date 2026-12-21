@@ -120,10 +120,12 @@ function InquiriesManager() {
       {/* Flush-Underline Status Tabs */}
       <div className="om-tabs-bar" role="tablist">
         {STATUS_TABS.map((tab) => {
-          const count =
-            tab === 'All'
-              ? inquiries.length
-              : inquiries.filter((i) => i.status === tab).length;
+          const countMap = {
+            All: counts.all,
+            Unread: counts.unread,
+            Resolved: counts.resolved,
+          };
+          const count = countMap[tab] ?? 0;
           return (
             <button
               key={tab}

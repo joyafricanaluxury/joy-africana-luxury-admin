@@ -139,10 +139,15 @@ function CustomersManager() {
                       </span>
                     </div>
                     <p className="cust-contact">
-                      {cust.email} &middot; {cust.phone}
+                      {cust.email}
+                      {cust.phone ? ` · ${cust.phone}` : ''}
                     </p>
                     <p className="cust-region">
-                      {cust.savedAddress?.region}, {cust.savedAddress?.city}
+                      {cust.savedAddress?.region
+                        ? [cust.savedAddress.region, cust.savedAddress.city]
+                            .filter(Boolean)
+                            .join(', ')
+                        : 'No saved address'}
                     </p>
                   </div>
                 </div>
@@ -216,13 +221,26 @@ function CustomersManager() {
 
               <div className="cust-detail-block">
                 <h3>Saved Doorstep Delivery Address</h3>
-                <p>{selectedCustomer.savedAddress.streetAddress}</p>
-                <p>
-                  {selectedCustomer.savedAddress.region},{' '}
-                  {selectedCustomer.savedAddress.city},{' '}
-                  {selectedCustomer.savedAddress.state},{' '}
-                  {selectedCustomer.savedAddress.country}
-                </p>
+                {selectedCustomer.savedAddress?.streetAddress ||
+                selectedCustomer.savedAddress?.region ? (
+                  <>
+                    {selectedCustomer.savedAddress?.streetAddress && (
+                      <p>{selectedCustomer.savedAddress.streetAddress}</p>
+                    )}
+                    <p>
+                      {[
+                        selectedCustomer.savedAddress?.region,
+                        selectedCustomer.savedAddress?.city,
+                        selectedCustomer.savedAddress?.state,
+                        selectedCustomer.savedAddress?.country,
+                      ]
+                        .filter(Boolean)
+                        .join(', ')}
+                    </p>
+                  </>
+                ) : (
+                  <p className="empty-note">No saved delivery address yet.</p>
+                )}
               </div>
 
               <div className="cust-detail-block">

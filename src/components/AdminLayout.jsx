@@ -191,7 +191,7 @@ function AdminLayout() {
                               className="notif-item"
                               onClick={() => setNotifOpen(false)}
                             >
-                              #{o.orderNumber} &mdash; {o.customer}
+                              #{o.orderNumber} &mdash; {o.customerName || o.customer}
                             </Link>
                           ))}
                         </div>
@@ -213,7 +213,7 @@ function AdminLayout() {
                               className="notif-item"
                               onClick={() => setNotifOpen(false)}
                             >
-                              {inq.name} &mdash; {inq.topic}
+                              {inq.fullName || inq.name} &mdash; {inq.topic}
                             </Link>
                           ))}
                         </div>

@@ -380,6 +380,7 @@ function ProductForm() {
           key: `${c.name}|${s}`,
           label: `${c.name} — ${s}`,
           color: c,
+          size: s,
         }))
       );
     }
@@ -388,6 +389,7 @@ function ProductForm() {
         key: c.name,
         label: c.name,
         color: c,
+        size: null,
       }));
     }
     if (sizes.length > 0) {
@@ -395,6 +397,7 @@ function ProductForm() {
         key: s,
         label: s,
         color: null,
+        size: s,
       }));
     }
     return [];
@@ -669,6 +672,29 @@ function ProductForm() {
                 }
               />
             </label>
+            {uploadingImage && (
+              <div style={{ marginTop: '8px' }}>
+                <div
+                  style={{
+                    height: '4px',
+                    width: '100%',
+                    backgroundColor: '#F3E4EE',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      height: '100%',
+                      width: '65%',
+                      backgroundColor: '#D47A98',
+                    }}
+                  />
+                </div>
+                <p style={{ fontSize: '12px', color: '#8E5EA2', marginTop: '4px' }}>
+                  Uploading image…
+                </p>
+              </div>
+            )}
 
             {images.length > 0 && (
               <div className="pm-gallery-grid">
@@ -969,8 +995,12 @@ function ProductForm() {
           <Link to="/products" className="btn-outline-plum">
             Cancel
           </Link>
-          <button type="submit" className="btn-primary">
-            Save Product
+          <button
+            type="submit"
+            className="btn-primary"
+            disabled={saving || uploadingImage}
+          >
+            {saving ? 'Saving…' : 'Save Product'}
           </button>
         </div>
       </form>

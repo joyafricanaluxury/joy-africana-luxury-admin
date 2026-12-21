@@ -198,8 +198,8 @@ function ProductsManager() {
                     </div>
                     <p className="pm-item-cats">
                       {prod.categoryName}
-                      {prod.subCategories?.length
-                        ? ` • ${prod.subCategories.join(', ')}`
+                      {prod.subCategoryNames?.length
+                        ? ` • ${prod.subCategoryNames.join(', ')}`
                         : ''}
                     </p>
                     <p className="pm-item-vars">{varSummary}</p>
@@ -210,13 +210,6 @@ function ProductsManager() {
                   <span className="pm-item-price">
                     {formatNaira(prod.fallbackPrice ?? prod.price)}
                   </span>
-                  <button
-                    type="button"
-                    className="pm-toggle-stock-btn"
-                    onClick={() => handleToggleStock(prod)}
-                  >
-                    {prod.inStock ? 'Mark Out' : 'Mark In'}
-                  </button>
                   <Link
                     to={`/products/${prod.id}/edit`}
                     className="cm-action-btn"

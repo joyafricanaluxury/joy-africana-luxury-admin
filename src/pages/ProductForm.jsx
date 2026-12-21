@@ -609,13 +609,13 @@ function ProductForm() {
               <label>Sub-Categories (Select 1 or more) *</label>
               <div className="pm-sub-pills">
                 {availableSubs.map((sub) => {
-                  const active = selectedSubs.includes(sub.name);
+                  const active = selectedSubs.includes(sub.id);
                   return (
                     <button
                       key={sub.id}
                       type="button"
                       className={`pm-sub-pill ${active ? 'is-selected' : ''}`}
-                      onClick={() => toggleSubCategory(sub.name)}
+                      onClick={() => toggleSubCategory(sub.id)}
                     >
                       {sub.name}
                     </button>

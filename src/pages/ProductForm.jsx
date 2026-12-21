@@ -465,7 +465,10 @@ function ProductForm() {
         entry.price !== '' &&
         !Number.isNaN(Number(entry.price));
       return {
-        colourName: comb.color || null,
+        colourName:
+          typeof comb.color === 'string'
+            ? comb.color
+            : comb.color?.name || null,
         sizeLabel: comb.size || null,
         priceOverride: hasPrice ? Number(entry.price) : null,
         inStock: entry.inStock !== false,

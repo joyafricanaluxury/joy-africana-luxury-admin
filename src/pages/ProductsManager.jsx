@@ -197,7 +197,7 @@ function ProductsManager() {
                       </span>
                     </div>
                     <p className="pm-item-cats">
-                      {prod.category}
+                      {prod.categoryName}
                       {prod.subCategories?.length
                         ? ` • ${prod.subCategories.join(', ')}`
                         : ''}

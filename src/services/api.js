@@ -63,9 +63,12 @@ export async function apiFetch(path, options = {}) {
   });
 
   let data = null;
+  let textBody = '';
   const contentType = response.headers.get('content-type') || '';
   if (contentType.includes('application/json')) {
     data = await response.json().catch(() => null);
+  } else {
+    textBody = await response.text().catch(() => '');
   }
 
   if (!response.ok) {
@@ -83,6 +86,7 @@ export async function apiFetch(path, options = {}) {
 
     const message =
       (data && (data.message || data.error)) ||
+      textBody.trim() ||
       `Request failed with status ${response.status}`;
     const code = data && data.code ? data.code : undefined;
     throw new ApiError(message, response.status, code);
